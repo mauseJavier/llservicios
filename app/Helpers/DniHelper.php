@@ -99,6 +99,60 @@ class DniHelper
     }
 
     /**
+     * Normaliza un documento (DNI, CUIT o CUIL) dejando solo los dígitos.
+     *
+     * Acepta guiones, puntos y espacios (ej: 20-35833716-4, 20.35833716.4).
+     * No valida la longitud: eso se resuelve al armar la búsqueda, para que un
+     * valor corto igual pueda coincidir con un cliente que lo tenga guardado.
+     *
+     * @param string|int|null $valor
+     * @return string|null Dígitos del documento o null si está vacío o no es numérico
+     */
+    public static function normalizarDocumento($valor): ?string
+    {
+        if ($valor === null || is_array($valor) || is_object($valor)) {
+            return null;
+        }
+
+        $limpio = preg_replace('/[\s.\-]/', '', (string) $valor);
+
+        if ($limpio === '' || !ctype_digit($limpio)) {
+            return null;
+        }
+
+        return $limpio;
+    }
+
+    /**
+     * Devuelve el DNI de 8 dígitos que corresponde a un documento normalizado.
+     *
+     * Para CUIT/CUIL (11 dígitos) son los 8 dígitos centrales; para DNI de 7 se
+     * completa con un cero a la izquierda. Devuelve null si el largo no permite
+     * inferir un DNI.
+     *
+     * @param string $documento Documento compuesto solo por dígitos
+     * @return string|null
+     */
+    public static function dniDesdeDocumento(string $documento): ?string
+    {
+        $longitud = strlen($documento);
+
+        if ($longitud === 11) {
+            return substr($documento, 2, 8);
+        }
+
+        if ($longitud === 7) {
+            return str_pad($documento, 8, '0', STR_PAD_LEFT);
+        }
+
+        if ($longitud === 8) {
+            return $documento;
+        }
+
+        return null;
+    }
+
+    /**
      * Compara dos valores de DNI/CUIT normalizando ambos antes de la comparación.
      * 
      * @param string|int|null $valor1 Primer valor a comparar
@@ -119,23 +173,16 @@ class DniHelper
     }
 
     /**
-     * Busca un cliente por DNI/CUIT, normalizando el valor de búsqueda.
-     * 
-     * @param string|int $dniOCuit El DNI o CUIT a buscar
+     * Busca un cliente por DNI/CUIT/CUIL, normalizando el valor de búsqueda.
+     *
+     * Considera clientes guardados con DNI de 7-8 dígitos y clientes guardados
+     * con CUIT/CUIL completo. Si el valor no es numérico, no devuelve resultados.
+     *
+     * @param string|int|null $dniOCuit El DNI o CUIT a buscar
      * @return \Illuminate\Database\Eloquent\Builder Query builder para buscar clientes
      */
     public static function buscarPorDni($dniOCuit)
     {
-        $dniNormalizado = self::extractDni($dniOCuit);
-        
-        if ($dniNormalizado === null) {
-            return \App\Models\Cliente::whereRaw('1 = 0'); // Query que no retorna resultados
-        }
-
-        // Buscar por DNI exacto o por CUIT que contenga el DNI
-        return \App\Models\Cliente::where(function($query) use ($dniNormalizado) {
-            $query->where('dni', $dniNormalizado)
-                  ->orWhere('dni', 'like', '%' . $dniNormalizado . '%');
-        });
+        return \App\Models\Cliente::porDocumento($dniOCuit);
     }
 }

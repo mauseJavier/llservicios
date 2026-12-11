@@ -10,8 +10,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use App\Models\Cliente;
 use App\Models\ServicioPagar;
-use App\Helpers\DniHelper;
-
 class PanelController extends Controller
 {
     public function index(Request $request){
@@ -32,12 +30,8 @@ class PanelController extends Controller
         $nombreServicio = $request->input('nombre_servicio', null);
         $nombreEmpresa = $request->input('nombre_empresa', null);
         
-        // Buscar cliente por DNI usando Eloquent (normalizando DNI/CUIT)
-        $dniNormalizado = DniHelper::extractDni($usuario->dni);
-        $cliente = Cliente::where(function($query) use ($dniNormalizado) {
-            $query->where('dni', $dniNormalizado)
-                  ->orWhere('dni', 'like', '%' . $dniNormalizado . '%');
-        })->first();
+        // Buscar cliente por DNI/CUIT/CUIL usando comparación normalizada (sin LIKE)
+        $cliente = Cliente::porDocumento($usuario->dni)->first();
         
         if ($cliente) {
             // Query base para servicios impagos

@@ -167,11 +167,7 @@ class ImportarCliente extends Component
                     $clienteExistente = null;
 
                     if (!empty($datosCliente['dni'])) {
-                        $dniNormalizado = DniHelper::extractDni($datosCliente['dni']);
-                        $clienteExistente = Cliente::where(function ($query) use ($dniNormalizado) {
-                            $query->where('dni', $dniNormalizado)
-                                  ->orWhere('dni', 'like', '%' . $dniNormalizado . '%');
-                        })->first();
+                        $clienteExistente = Cliente::porDocumento($datosCliente['dni'])->first();
                     }
 
                     if (!$clienteExistente && !empty($datosCliente['nombre'])) {

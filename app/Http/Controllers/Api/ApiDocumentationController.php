@@ -20,7 +20,7 @@ class ApiDocumentationController extends Controller
             'version' => '1.0.0',
             'base_url' => url('/api'),
             'description' => 'Documentación de todos los endpoints disponibles en la API',
-            'last_updated' => '2025-10-30',
+            'last_updated' => '2026-12-10',
             'endpoints' => $this->getAllEndpoints()
         ];
 
@@ -100,7 +100,7 @@ class ApiDocumentationController extends Controller
                 'name' => 'Buscar Cliente',
                 'method' => 'GET',
                 'endpoint' => '/api/cliente/buscar',
-                'description' => 'Busca un cliente por DNI, correo o nombre y devuelve sus servicios pagos e impagos',
+                'description' => 'Busca un cliente por DNI/CUIT/CUIL, correo o nombre y devuelve sus servicios pagos e impagos',
                 'authentication' => false,
                 'parameters' => [
                     'query' => [
@@ -108,8 +108,8 @@ class ApiDocumentationController extends Controller
                             'name' => 'dni',
                             'type' => 'string',
                             'required' => false,
-                            'description' => 'DNI del cliente',
-                            'example' => '12345678'
+                            'description' => 'DNI (7-8 dígitos), CUIT o CUIL (11 dígitos). Acepta guiones, puntos y espacios (ej: 20-35833716-4). Se compara contra clientes guardados con DNI o con CUIT/CUIL completo.',
+                            'example' => '35833716'
                         ],
                         [
                             'name' => 'correo',
@@ -129,21 +129,21 @@ class ApiDocumentationController extends Controller
                             'name' => 'empresa_id',
                             'type' => 'integer',
                             'required' => false,
-                            'description' => 'ID de la empresa para filtrar servicios',
+                            'description' => 'ID de la empresa: valida el vínculo del cliente y filtra sus servicios',
                             'example' => '1'
                         ],
                         [
                             'name' => 'nombre_empresa',
                             'type' => 'string',
                             'required' => false,
-                            'description' => 'Nombre de la empresa para filtrar servicios',
+                            'description' => 'Nombre de la empresa para validar el vínculo y filtrar servicios',
                             'example' => 'MiEmpresa'
                         ]
                     ]
                 ],
                 'request_example' => [
-                    'curl' => 'curl -X GET "' . url('/api') . '/cliente/buscar?dni=12345678&correo=cliente@email.com"',
-                    'url' => url('/api') . '/cliente/buscar?dni=12345678&correo=cliente@email.com&nombre=Juan'
+                    'curl' => 'curl -X GET "' . url('/api') . '/cliente/buscar?dni=35833716&empresa_id=1"',
+                    'url' => url('/api') . '/cliente/buscar?dni=20-35833716-4&empresa_id=1'
                 ],
                 'response_success' => [
                     'code' => 200,
@@ -196,6 +196,9 @@ class ApiDocumentationController extends Controller
                 ],
                 'notes' => [
                     'Debe proporcionar al menos uno de los parámetros: dni, correo o nombre',
+                    'La búsqueda por dni es exacta/normalizada: acepta DNI (7-8 dígitos), CUIT o CUIL (11 dígitos) y encuentra al cliente sin importar si fue guardado con DNI o con CUIT/CUIL completo. No se hace búsqueda parcial, por lo que un documento inexistente devuelve 404',
+                    'Si el documento tiene 11 dígitos se comparan los 8 dígitos centrales (DNI) contra los clientes guardados con DNI',
+                    'Si el cliente existe pero no está vinculado a la empresa indicada se devuelve 403 con success=false y sin datos',
                     'Los filtros de empresa son opcionales y se aplican sobre los servicios',
                     'El estado_cliente es false si tiene servicios impagos vencidos (cuya fecha de vencimiento ya pasó)',
                     'Las búsquedas por nombre y correo son parciales (LIKE)'

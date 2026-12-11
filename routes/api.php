@@ -76,22 +76,30 @@ Route::post('/mercadopago/webhook/qr', [App\Http\Controllers\Api\MercadoPagoWebh
     ->name('api.mercadopago.webhook.qr');
 
 // Ruta pública para buscar cliente (sin middleware)
-            // Ejemplo de uso del endpoint /cliente/buscar
-            // GET /api/cliente/buscar?dni=12345678&correo=cliente@email.com&nombre=Juan&empresa_id=1&nombre_empresa=MiEmpresa
-
-            // Respuesta esperada:
+            // GET /api/cliente/buscar?dni=35833716&empresa_id=1
+            //
+            // El parámetro "dni" acepta DNI (7-8 dígitos), CUIT o CUIL (11 dígitos),
+            // con o sin guiones/puntos, y busca tanto clientes guardados con DNI como
+            // con CUIT/CUIL completo. La comparación es exacta/normalizada: si el
+            // documento no existe se responde 404 (nunca devuelve un cliente similar).
+            //
+            // Si el cliente existe pero no está vinculado a la empresa indicada,
+            // responde 403 con "success": false.
+            //
+            // Respuesta esperada (resumida):
             // {
             //   "success": true,
             //   "data": {
-            //     "id": 1,
-            //     "dni": "12345678",
-            //     "nombre": "Juan Pérez",
-            //     "correo": "cliente@email.com",
-            //     "empresa_id": 1,
-            //     "empresa": {
+            //     "cliente": {
             //       "id": 1,
-            //       "nombre": "MiEmpresa"
-            //     }
+            //       "dni": "35833716",
+            //       "nombre": "Juan Pérez",
+            //       "correo": "cliente@email.com"
+            //     },
+            //     "estado_cliente": true,
+            //     "servicios_pagos": [],
+            //     "servicios_impagos": [],
+            //     "resumen": { "total_pagos": 0, "total_impagos": 0, "monto_total_impagos": 0 }
             //   }
             // }
 

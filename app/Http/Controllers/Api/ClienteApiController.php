@@ -43,18 +43,16 @@ class ClienteApiController extends Controller
                 ], 400);
             }
 
-            // Buscar el cliente (normalizando DNI/CUIT)
+            // Buscar el cliente (normalizando DNI/CUIT/CUIL)
             $consultaClientes = Cliente::query();
 
             // Agrupar los criterios de búsqueda en una sola condición para no
             // mezclarlos con otros filtros de la consulta.
             $consultaClientes->where(function ($q) use ($dni, $correo, $nombre) {
-                if ($dni) {
-                    $dniNormalizado = DniHelper::extractDni($dni);
-                    $q->where(function ($sub) use ($dniNormalizado) {
-                        $sub->where('dni', $dniNormalizado)
-                            ->orWhere('dni', 'like', '%' . $dniNormalizado . '%');
-                    });
+                if ($dni !== null && $dni !== '') {
+                    // Comparación exacta/normalizada: un documento inexistente o
+                    // inválido no debe coincidir con un cliente cualquiera.
+                    $q->porDocumento($dni);
                 }
 
                 if ($correo) {
@@ -66,11 +64,7 @@ class ClienteApiController extends Controller
                 }
             });
 
-            // Priorizar la coincidencia exacta de DNI/CUIT sobre las parciales
-            if ($dni) {
-                $dniNormalizado = DniHelper::extractDni($dni);
-                $consultaClientes->orderByRaw('CASE WHEN dni = ? THEN 0 ELSE 1 END', [$dniNormalizado]);
-            }
+            $consultaClientes->orderBy('id');
 
             // Verificar si los datos de empresa están presentes
             if ($empresaId || $nombreEmpresa) {
@@ -248,18 +242,30 @@ class ClienteApiController extends Controller
                 'correo' => 'nullable|email|max:255',
                 'titular' => 'nullable|string|max:255',
                 'telefono' => 'nullable|string|max:255',
-                'dni' => 'nullable|integer',
+                'dni' => 'nullable',
                 'domicilio' => 'nullable|string|max:255',
                 'aplicar_recargos' => 'nullable|boolean',
                 'empresa_id' => 'required|integer|exists:empresas,id',
             ]);
 
-            // Verificar si ya existe un cliente con el mismo DNI (normalizando DNI/CUIT)
-            $dniNormalizado = DniHelper::extractDni($validated['dni']);
-            $clienteExistente = Cliente::where(function($query) use ($dniNormalizado) {
-                $query->where('dni', $dniNormalizado)
-                      ->orWhere('dni', 'like', '%' . $dniNormalizado . '%');
-            })->first();
+            // Normalizar el documento (acepta DNI, CUIT o CUIL con guiones/puntos)
+            $documento = DniHelper::normalizarDocumento($validated['dni'] ?? null);
+
+            if (($validated['dni'] ?? null) !== null && $validated['dni'] !== '' && $documento === null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'El documento ingresado no es válido',
+                    'errors' => [
+                        'dni' => ['El documento debe contener solo números, guiones o puntos.']
+                    ]
+                ], 422);
+            }
+
+            // Verificar si ya existe un cliente con el mismo DNI/CUIT/CUIL
+            // (sin búsqueda parcial: un documento vacío no debe matchear a nadie)
+            $clienteExistente = $documento !== null
+                ? Cliente::porDocumento($documento)->first()
+                : null;
 
             if ($clienteExistente) {
                 // Cliente ya existe, verificar si ya está vinculado a la empresa
@@ -306,13 +312,9 @@ class ClienteApiController extends Controller
                 ], 200);
             }
 
-            // Validar DNI único solo si se proporciona y no existe el cliente (normalizando DNI/CUIT)
-            if (isset($validated['dni'])) {
-                $dniNormalizado = DniHelper::extractDni($validated['dni']);
-                $dniExistente = Cliente::where(function($query) use ($dniNormalizado) {
-                    $query->where('dni', $dniNormalizado)
-                          ->orWhere('dni', 'like', '%' . $dniNormalizado . '%');
-                })->first();
+            // Validar DNI único solo si se proporciona y no existe el cliente (normalizando DNI/CUIT/CUIL)
+            if ($documento !== null) {
+                $dniExistente = Cliente::porDocumento($documento)->first();
                 if ($dniExistente) {
                     return response()->json([
                         'success' => false,
@@ -330,7 +332,7 @@ class ClienteApiController extends Controller
                 'titular' => $validated['titular'] ?? null,
                 'correo' => $validated['correo'] ?? null,
                 'telefono' => $validated['telefono'] ?? null,
-                'dni' => $validated['dni'] ?? null,
+                'dni' => $documento,
                 'domicilio' => $validated['domicilio'] ?? null,
             ]);
 

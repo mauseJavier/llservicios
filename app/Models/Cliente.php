@@ -4,10 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Helpers\DniHelper;
 
 
 class Cliente extends Model
@@ -15,6 +17,48 @@ class Cliente extends Model
     use HasFactory;
 
     protected $guarded = [];
+
+    /**
+     * Filtra clientes por DNI, CUIT o CUIL.
+     *
+     * El campo `dni` guarda indistintamente DNI de 7-8 dígitos o CUIT/CUIL de
+     * 11 dígitos, por lo que se comparan ambos formatos: el valor exacto y el
+     * DNI central de los documentos de 11 dígitos. Nunca se usa LIKE, para
+     * evitar que un documento corto (ej. "123") coincida con cualquier cliente.
+     *
+     * @param Builder $query
+     * @param string|int|null $valor Documento a buscar
+     * @return Builder
+     */
+    public function scopePorDocumento(Builder $query, $valor): Builder
+    {
+        $documento = DniHelper::normalizarDocumento($valor);
+
+        if ($documento === null) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        $claves = [(int) $documento];
+        $dniCentral = DniHelper::dniDesdeDocumento($documento);
+
+        if ($dniCentral !== null) {
+            $claves[] = (int) $dniCentral;
+        }
+
+        $claves = array_values(array_unique($claves));
+
+        return $query->where(function (Builder $q) use ($claves, $dniCentral) {
+            $q->whereIn('dni', $claves);
+
+            if ($dniCentral !== null) {
+                $q->orWhereRaw(
+                    'LENGTH(CAST(dni AS CHAR)) = 11 AND SUBSTR(CAST(dni AS CHAR), 3, 8) = ?',
+                    [$dniCentral]
+                );
+            }
+        });
+    }
+
 
     /**
      * Verifica si el cliente tiene habilitados los recargos por mora

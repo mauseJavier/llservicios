@@ -135,11 +135,8 @@ class ClienteController extends Controller
     {
         $usuario = Auth::user();
 
-        $dniNormalizado = DniHelper::extractDni($request->dni);
-        $cliente = Cliente::where(function($query) use ($dniNormalizado) {
-            $query->where('dni', $dniNormalizado)
-                  ->orWhere('dni', 'like', '%' . $dniNormalizado . '%');
-        })->get();
+        $documento = DniHelper::normalizarDocumento($request->dni);
+        $cliente = Cliente::porDocumento($documento)->get();
         $cantidadFilas = $cliente->count();
         // return $cantidadFilas;
 
@@ -179,12 +176,10 @@ class ClienteController extends Controller
             // return $cantidadFilas;
             // return $usuario;
 
-            $clienteVinculado = DB::select('SELECT b.correo FROM cliente_empresa a, clientes b WHERE a.cliente_id = b.id AND 
-                                        (b.dni = ?) and a.empresa_id = ?', 
-                                            [$request->dni ,$usuario->empresa_id]);
-            // Obtener la cantidad de filas seleccionadas
-            $cantidadFilas = count($clienteVinculado);
-            if($cantidadFilas == 0){ //se vincula 
+            $clienteVinculado = $cliente[0]->empresas()
+                ->where('empresa_id', $usuario->empresa_id)
+                ->exists();
+            if(!$clienteVinculado){ //se vincula 
 
                 // return $cliente[0]->id; //EL ID CLIENTE PARA VINCULAR 
                 DB::table('cliente_empresa')->updateOrInsert(
@@ -280,13 +275,10 @@ class ClienteController extends Controller
     public function update(UpdateClienteRequest $request, Cliente $Cliente)
     {
 
-        // si existe un cliente con el mismo dni y distinto id (normalizando DNI/CUIT)
-        $dniNormalizado = DniHelper::extractDni($request->dni);
-
-        $clienteExistente = Cliente::where(function($query) use ($dniNormalizado) {
-            $query->where('dni', $dniNormalizado)
-                  ->orWhere('dni', 'like', '%' . $dniNormalizado . '%');
-        })->where('id', '!=', $Cliente->id)->first();
+        // si existe un cliente con el mismo DNI/CUIT/CUIL y distinto id
+        $clienteExistente = Cliente::porDocumento($request->dni)
+            ->where('id', '!=', $Cliente->id)
+            ->first();
 
         // dd($Cliente);
         // dd($clienteExistente);
