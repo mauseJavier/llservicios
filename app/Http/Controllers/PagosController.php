@@ -87,54 +87,7 @@ class PagosController extends Controller
         }
 
         // Consulta con Eloquent usando relaciones
-        $query = Pagos::query()
-            ->with([
-                'servicioPagar.cliente.empresas',
-                'servicioPagar.servicio',
-                'usuario',
-                'formaPago',
-                'formaPago2',
-            ])
-            // FILTRO 1: Filtrar por empresa del servicio (CRÍTICO para multi-tenant)
-            ->whereHas('servicioPagar.servicio', function ($q) use ($empresaId) {
-                $q->where('empresa_id', $empresaId);
-            })
-            // FILTRO 2: Filtrar por empresa del cliente
-            ->whereHas('servicioPagar.cliente.empresas', function ($q) use ($empresaId) {
-                $q->where('empresa_id', $empresaId);
-            })
-            // FILTRO 3: Filtrar por empresa del cobrador (o pago online)
-            ->where(function ($q) use ($empresaId) {
-                $q->where('id_usuario', 0)
-                    ->orWhereHas('usuario', function ($subq) use ($empresaId) {
-                        $subq->where('empresa_id', $empresaId)
-                            ->orWhere('email', self::USUARIO_PAGO_ONLINE_EMAIL);
-                    });
-            });
-
-        // Aplicar filtro de fecha inicio
-        if ($fechaInicio) {
-            $query->whereDate('created_at', '>=', $fechaInicio);
-        }
-
-        // Aplicar filtro de fecha fin
-        if ($fechaFin) {
-            $query->whereDate('created_at', '<=', $fechaFin);
-        }
-
-        // Aplicar búsqueda por cliente
-        if ($buscar) {
-            $query->whereHas('servicioPagar.cliente', function ($q) use ($buscar) {
-                $q->where('nombre', 'LIKE', "%{$buscar}%")
-                    ->orWhere('correo', 'LIKE', "%{$buscar}%")
-                    ->orWhere('dni', 'LIKE', "%{$buscar}%");
-            });
-        }
-
-        // Aplicar filtro por usuario
-        if ($usuarioId) {
-            $query->where('id_usuario', $usuarioId);
-        }
+        $query = $this->queryPagosFiltrados($request, $empresaId);
 
         $tiposFacturaAfip = [1, 6, 11];
         $tiposNotaCreditoAfip = [3, 8, 13];
@@ -460,6 +413,140 @@ class PagosController extends Controller
         }
 
         return view('pagos.pagos', compact('pagos', 'resumenPagos', 'resumenPorUsuario', 'resumenFacturacion', 'fechaInicio', 'fechaFin', 'buscar', 'usuarios', 'usuarioId'))->render();
+    }
+
+    /**
+     * Construye la consulta de pagos con los filtros de la vista (multi-tenant, fecha, usuario y cliente).
+     */
+    private function queryPagosFiltrados(Request $request, int $empresaId)
+    {
+        $fechaInicio = $request->get('fecha_inicio');
+        $fechaFin = $request->get('fecha_fin');
+        $buscar = $request->get('buscar');
+        $usuarioId = $request->get('usuario_id');
+
+        $query = Pagos::query()
+            ->with([
+                'servicioPagar.cliente.empresas',
+                'servicioPagar.servicio',
+                'usuario',
+                'formaPago',
+                'formaPago2',
+            ])
+            // FILTRO 1: Filtrar por empresa del servicio (CRÍTICO para multi-tenant)
+            ->whereHas('servicioPagar.servicio', function ($q) use ($empresaId) {
+                $q->where('empresa_id', $empresaId);
+            })
+            // FILTRO 2: Filtrar por empresa del cliente
+            ->whereHas('servicioPagar.cliente.empresas', function ($q) use ($empresaId) {
+                $q->where('empresa_id', $empresaId);
+            })
+            // FILTRO 3: Filtrar por empresa del cobrador (o pago online)
+            ->where(function ($q) use ($empresaId) {
+                $q->where('id_usuario', 0)
+                    ->orWhereHas('usuario', function ($subq) use ($empresaId) {
+                        $subq->where('empresa_id', $empresaId)
+                            ->orWhere('email', self::USUARIO_PAGO_ONLINE_EMAIL);
+                    });
+            });
+
+        if ($fechaInicio) {
+            $query->whereDate('created_at', '>=', $fechaInicio);
+        }
+
+        if ($fechaFin) {
+            $query->whereDate('created_at', '<=', $fechaFin);
+        }
+
+        if ($buscar) {
+            $query->whereHas('servicioPagar.cliente', function ($q) use ($buscar) {
+                $q->where('nombre', 'LIKE', "%{$buscar}%")
+                    ->orWhere('correo', 'LIKE', "%{$buscar}%")
+                    ->orWhere('dni', 'LIKE', "%{$buscar}%");
+            });
+        }
+
+        if ($usuarioId) {
+            $query->where('id_usuario', $usuarioId);
+        }
+
+        return $query;
+    }
+
+    /**
+     * Exporta a CSV los pagos que coinciden con los filtros activos.
+     */
+    public function exportarCsv(Request $request)
+    {
+        $empresaId = (int) auth()->user()->empresa_id;
+        $nombreArchivo = 'pagos_'.now()->format('Ymd_His').'.csv';
+        $tiposFacturaAfip = [1, 6, 11];
+        $tiposNotaCreditoAfip = [3, 8, 13];
+
+        return response()->streamDownload(function () use ($request, $empresaId, $tiposFacturaAfip, $tiposNotaCreditoAfip) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // BOM UTF-8 para Excel
+            fputcsv($out, [
+                'ID',
+                'Fecha',
+                'Cliente',
+                'DNI/CUIT',
+                'Servicio',
+                'Forma de Pago 1',
+                'Importe 1',
+                'Forma de Pago 2',
+                'Importe 2',
+                'Total',
+                'Usuario (cobrador)',
+                'Comprobante AFIP',
+                'CAE',
+                'N° Comprobante',
+            ]);
+
+            $this->queryPagosFiltrados($request, $empresaId)
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->lazy(500)
+                ->each(function ($pago) use ($out, $tiposFacturaAfip, $tiposNotaCreditoAfip) {
+                    $tipoComprobante = (int) ($pago->afip_tipo_comprobante ?? 0);
+                    $comprobante = 'Sin AFIP';
+                    if (! empty($pago->afip_cae)) {
+                        if (in_array($tipoComprobante, $tiposNotaCreditoAfip, true)) {
+                            $comprobante = 'Nota de Crédito';
+                        } elseif (in_array($tipoComprobante, $tiposFacturaAfip, true)) {
+                            $comprobante = 'Factura';
+                        } else {
+                            $comprobante = $pago->tipo_comprobante_nombre;
+                        }
+                    }
+
+                    $importe = (float) ($pago->importe ?? 0);
+                    $importe2 = (float) ($pago->importe2 ?? 0);
+                    $total = $importe + $importe2;
+                    $cliente = $pago->servicioPagar->cliente ?? null;
+
+                    fputcsv($out, [
+                        $pago->id,
+                        $pago->created_at ? Carbon::parse($pago->created_at)->format('d/m/Y H:i') : '',
+                        $cliente->nombre ?? '',
+                        $cliente->dni ?? '',
+                        $pago->servicioPagar->servicio->nombre ?? '',
+                        $pago->formaPago->nombre ?? '',
+                        number_format($importe, 2, '.', ''),
+                        $pago->formaPago2->nombre ?? '',
+                        $pago->importe2 !== null ? number_format($importe2, 2, '.', '') : '',
+                        number_format($total, 2, '.', ''),
+                        $pago->usuario->name ?? ((int) $pago->id_usuario === 0 ? 'Pago Online' : 'Desconocido'),
+                        $comprobante,
+                        $pago->afip_cae ?? '',
+                        $pago->afip_numero_comprobante ?? '',
+                    ]);
+                });
+
+            fclose($out);
+        }, $nombreArchivo, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 
     public function PagosVer($idServicioPagar)

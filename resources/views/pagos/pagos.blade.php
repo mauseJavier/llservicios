@@ -426,7 +426,13 @@
   
   <div class="container-fluid">
 
-      <h2>Detalle de Pagos</h2>
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+        <h2 style="margin: 0;">Detalle de Pagos</h2>
+        <a role="button" href="{{ route('PagosExportar', array_filter(['fecha_inicio' => $fechaInicio, 'fecha_fin' => $fechaFin, 'usuario_id' => $usuarioId, 'buscar' => $buscar])) }}" class="btn-exportar">
+          <span>⬇️</span>
+          Exportar CSV
+        </a>
+      </div>
 
       @if(isset($buscar) && $buscar)
         <article style="margin-bottom: 1rem; background: #4543d1ff; border-left: 4px solid #2196f3;">
