@@ -426,12 +426,50 @@
   
   <div class="container-fluid">
 
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+      <style>
+        .pagos-acciones-export {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 1rem;
+        }
+        .btn-exportar {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.4rem;
+          width: auto;
+          margin: 0;
+          padding: 0.5rem 1rem;
+          border-radius: 6px;
+          background: #1565c0;
+          color: #fff;
+          text-decoration: none;
+        }
+        .btn-exportar:hover {
+          background: #0d47a1;
+          color: #fff;
+        }
+        .btn-exportar.btn-exportar-online {
+          background: #00897b;
+        }
+        .btn-exportar.btn-exportar-online:hover {
+          background: #00695c;
+        }
+      </style>
+
+      <div class="pagos-acciones-export">
         <h2 style="margin: 0;">Detalle de Pagos</h2>
-        <a role="button" href="{{ route('PagosExportar', array_filter(['fecha_inicio' => $fechaInicio, 'fecha_fin' => $fechaFin, 'usuario_id' => $usuarioId, 'buscar' => $buscar])) }}" class="btn-exportar">
-          <span>⬇️</span>
-          Exportar CSV
-        </a>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <a role="button" href="{{ route('PagosExportarOnline', array_filter(['fecha_inicio' => $fechaInicio, 'fecha_fin' => $fechaFin, 'usuario_id' => $usuarioId, 'buscar' => $buscar])) }}" class="btn-exportar btn-exportar-online">
+            <span>⬇️</span>
+            Exportar pagos online (CSV)
+          </a>
+          <a role="button" href="{{ route('PagosExportar', array_filter(['fecha_inicio' => $fechaInicio, 'fecha_fin' => $fechaFin, 'usuario_id' => $usuarioId, 'buscar' => $buscar])) }}" class="btn-exportar">
+            <span>⬇️</span>
+            Exportar CSV
+          </a>
+        </div>
       </div>
 
       @if(isset($buscar) && $buscar)

@@ -474,22 +474,52 @@ class PagosController extends Controller
     }
 
     /**
+     * Restringe la consulta a los pagos realizados online (usuario sistema o id_usuario = 0).
+     */
+    private function filtrarPagosOnline($query)
+    {
+        return $query->where(function ($q) {
+            $q->where('id_usuario', 0)
+                ->orWhereHas('usuario', function ($subq) {
+                    $subq->where('email', self::USUARIO_PAGO_ONLINE_EMAIL);
+                });
+        });
+    }
+
+    /**
      * Exporta a CSV los pagos que coinciden con los filtros activos.
      */
     public function exportarCsv(Request $request)
     {
+        return $this->exportarPagosCsv($request, false);
+    }
+
+    /**
+     * Exporta a CSV solo los pagos online que coinciden con los filtros activos.
+     */
+    public function exportarCsvOnline(Request $request)
+    {
+        return $this->exportarPagosCsv($request, true);
+    }
+
+    /**
+     * Genera la descarga CSV de pagos, opcionalmente restringida a pagos online.
+     */
+    private function exportarPagosCsv(Request $request, bool $soloOnline)
+    {
         $empresaId = (int) auth()->user()->empresa_id;
-        $nombreArchivo = 'pagos_'.now()->format('Ymd_His').'.csv';
+        $nombreArchivo = ($soloOnline ? 'pagos_online_' : 'pagos_').now()->format('Ymd_His').'.csv';
         $tiposFacturaAfip = [1, 6, 11];
         $tiposNotaCreditoAfip = [3, 8, 13];
 
-        return response()->streamDownload(function () use ($request, $empresaId, $tiposFacturaAfip, $tiposNotaCreditoAfip) {
+        return response()->streamDownload(function () use ($request, $empresaId, $tiposFacturaAfip, $tiposNotaCreditoAfip, $soloOnline) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // BOM UTF-8 para Excel
             fputcsv($out, [
                 'ID',
                 'Fecha',
                 'Cliente',
+                'Correo',
                 'DNI/CUIT',
                 'Servicio',
                 'Forma de Pago 1',
@@ -503,7 +533,12 @@ class PagosController extends Controller
                 'N° Comprobante',
             ]);
 
-            $this->queryPagosFiltrados($request, $empresaId)
+            $query = $this->queryPagosFiltrados($request, $empresaId);
+            if ($soloOnline) {
+                $this->filtrarPagosOnline($query);
+            }
+
+            $query
                 ->orderByDesc('created_at')
                 ->orderByDesc('id')
                 ->lazy(500)
@@ -529,6 +564,7 @@ class PagosController extends Controller
                         $pago->id,
                         $pago->created_at ? Carbon::parse($pago->created_at)->format('d/m/Y H:i') : '',
                         $cliente->nombre ?? '',
+                        $cliente->correo ?? '',
                         $cliente->dni ?? '',
                         $pago->servicioPagar->servicio->nombre ?? '',
                         $pago->formaPago->nombre ?? '',
